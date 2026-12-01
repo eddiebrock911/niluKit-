@@ -216,13 +216,13 @@
     const mentioned = isMentioned(text, window.myName || "");
     const notifType = mentioned ? "mention" : "message";
     const title = (mentioned ? "💬 " : "") + sender + (mentioned ? " mentioned you!" : "");
-    const preview = text ? (text.length > 50 ? text.substring(0, 47) + "..." : text) : "[No text]";
+    const preview = mentioned ? "You were mentioned" : "New message";
 
     fireNotification(notifType, {
       title: title,
       body: preview,
       tag: "new-message",
-      data: { sender: sender, text: text }
+      data: {}
     });
 
     playNotificationSound();

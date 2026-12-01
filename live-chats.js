@@ -1,6 +1,6 @@
 /* ============================================
    LIVE CHAT — PREMIUM EDITION 💎
-   Project: naincyKit
+   Project: niluKit
    Features: 40+ Premium Features
    ============================================ */
 
@@ -12,7 +12,6 @@
 //   storageBucket: "nilukit911.firebasestorage.app",
 //   messagingSenderId: "81343718447",
 //   appId: "1:81343718447:web:e04193fb61a36abd2552da",
-//   measurementId: "G-DTG6GL5MRP"
 // };
 
 // For Firebase JS SDK v7.20.0 and later, measurementId is optional
@@ -22,8 +21,7 @@ const firebaseConfig = {
   projectId: "nilukit911",
   storageBucket: "nilukit911.firebasestorage.app",
   messagingSenderId: "81343718447",
-  appId: "1:81343718447:web:e04193fb61a36abd2552da",
-  measurementId: "G-DTG6GL5MRP"
+  appId: "1:81343718447:web:e04193fb61a36abd2552da"
 };
 
 window.NK = window.NK || {};
@@ -109,16 +107,13 @@ try { storageRef = firebase.storage().ref(); } catch(e) {}
 // ─── USER IDENTITY ────────────────────────────────────────
 let myName = localStorage.getItem("chatName");
 if (!myName) {
-  myName = (prompt("What is your name? (Ankit or Naincy):") || "Guest").trim();
+  myName = (prompt("What is your name? (Ankit or Nilu):") || "Guest").trim();
   if (!myName) myName = "Guest";
   localStorage.setItem("chatName", myName);
 }
 
-let myDeviceId = localStorage.getItem("chatDeviceId");
-if (!myDeviceId) {
-  myDeviceId = myName + "_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6);
-  localStorage.setItem("chatDeviceId", myDeviceId);
-}
+let myDeviceId = null;
+localStorage.removeItem("chatDeviceId");
 
 const chatRef = db.ref("messages");
 const typingRef = db.ref("typing/" + myName);
@@ -142,6 +137,10 @@ let lastMsgCount = 0;
 let currentTheme = localStorage.getItem("chatTheme") || "default";
 let chatPinLocked = false;
 let chatPinCode = localStorage.getItem("chatPinCode") || "";
+if (chatPinCode && !/^[a-f0-9]{64}$/i.test(chatPinCode)) {
+  localStorage.removeItem("chatPinCode");
+  chatPinCode = "";
+}
 let editingMsgKey = null;
 let replyingTo = null;
 let gifPickerOpen = false;
@@ -153,6 +152,7 @@ let scheduleOpen = false;
 let voiceRecording = false;
 let mediaRecorder = null;
 let voiceChunks = [];
+let voiceSendOnStop = true;
 let voiceTimer = null;
 let voiceSeconds = 0;
 
@@ -349,11 +349,17 @@ function showPinLock() {
   }, 200);
 }
 
-function checkChatPin() {
+async function hashChatPin(pin) {
+  const bytes = new TextEncoder().encode(pin);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function checkChatPin() {
   const inp = document.getElementById("chat-pin-input");
   const err = document.getElementById("chat-pin-error");
   if (!inp) return;
-  if (inp.value === chatPinCode) {
+  if ((await hashChatPin(inp.value)) === chatPinCode) {
     chatPinLocked = true;
     closePinLock();
     // Now actually open chat
@@ -377,11 +383,11 @@ function closePinLock() {
   if (overlay) overlay.classList.remove("open");
 }
 
-function setChatPin() {
+async function setChatPin() {
   const pin = prompt("Set a 4-6 digit PIN for chat lock:");
   if (pin && pin.length >= 4 && pin.length <= 6) {
-    chatPinCode = pin;
-    localStorage.setItem("chatPinCode", pin);
+    chatPinCode = await hashChatPin(pin);
+    localStorage.setItem("chatPinCode", chatPinCode);
     showPremiumToast("PIN Lock set! 🔒");
   }
 }
@@ -916,7 +922,7 @@ function loadCalendarDate(dateStr) {
   const dayEnd = dayStart + 86400000;
   
   const dayMsgs = Object.entries(allMessages).filter(([key, msg]) => {
-    return msg.timestamp >= dayStart && msg.timestamp < dayEnd;
+    return !msg.deleted && msg.timestamp >= dayStart && msg.timestamp < dayEnd;
   }).sort((a, b) => a[1].timestamp - b[1].timestamp);
   
   if (dayMsgs.length === 0) {
@@ -937,6 +943,21 @@ function loadCalendarDate(dateStr) {
 }
 
 // ─── IMAGE SHARING ────────────────────────────────────────
+async function encodeImageWithoutMetadata(file) {
+  const bitmap = await createImageBitmap(file);
+  const maxDimension = 1600;
+  const scale = Math.min(1, maxDimension / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  const context = canvas.getContext("2d");
+  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error("Image encoding failed")), "image/jpeg", 0.88);
+  });
+}
+
 function sendImage() {
   const input = document.createElement("input");
   input.type = "file";
@@ -950,21 +971,22 @@ function sendImage() {
       return;
     }
     
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      const base64 = ev.target.result;
-      chatRef.push({
-        type: "image",
-        imageUrl: base64,
-        sender: myName,
-        timestamp: Date.now(),
-        deviceId: myDeviceId,
-        read: false
-      });
-      playSendSound();
-      showPremiumToast("Image sent! 📸");
-    };
-    reader.readAsDataURL(file);
+    encodeImageWithoutMetadata(file).then((cleanBlob) => {
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        chatRef.push({
+          type: "image",
+          imageUrl: ev.target.result,
+          sender: myName,
+          timestamp: Date.now(),
+          deviceId: myDeviceId,
+          read: false
+        });
+        playSendSound();
+        showPremiumToast("Image sent with metadata removed! 📸");
+      };
+      reader.readAsDataURL(cleanBlob);
+    }).catch(() => showPremiumToast("Could not process image safely."));
   };
   input.click();
 }
@@ -1018,6 +1040,7 @@ function startVoiceRecord() {
   
   navigator.mediaDevices.getUserMedia({ audio: true }).then(stream => {
     voiceRecording = true;
+    voiceSendOnStop = true;
     voiceChunks = [];
     voiceSeconds = 0;
     
@@ -1027,6 +1050,10 @@ function startVoiceRecord() {
     };
     mediaRecorder.onstop = () => {
       stream.getTracks().forEach(t => t.stop());
+      if (!voiceSendOnStop) {
+        voiceChunks = [];
+        return;
+      }
       const blob = new Blob(voiceChunks, { type: "audio/webm" });
       const reader = new FileReader();
       reader.onload = (ev) => {
@@ -1070,6 +1097,7 @@ function stopVoiceRecord() {
 
 function cancelVoiceRecord() {
   voiceRecording = false;
+  voiceSendOnStop = false;
   if (voiceTimer) clearInterval(voiceTimer);
   if (mediaRecorder && mediaRecorder.state !== "inactive") {
     mediaRecorder.stop();
@@ -1198,7 +1226,7 @@ function sendSticker(sticker) {
 
 // ─── GIF SEARCH (KLIPY API) ──────────────────────────────
 // 🔑 PASTE YOUR KLIPY API KEY BELOW (get it from https://partner.klipy.com/api-keys)
-const KLIPY_API_KEY = "FsTUSFpgCVoWOk3yQo7HIHCvTe0UXx55To9hyZLFUAmgphfQaXpyhPFSEUTU8bN8";
+const KLIPY_API_KEY = "";
 const KLIPY_BASE_URL = "https://api.klipy.com/api/v1";
 let klipyCurrentPage = 1;
 let klipyCurrentQuery = "";
@@ -1667,27 +1695,7 @@ function hideAISuggestion() {
 
 // ─── TRANSLATE MESSAGE ────────────────────────────────────
 function translateMessage(key, text) {
-  // Using a simple translation approach - MyMemory API (free)
-  const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=en|hi`;
-  
-  fetch(url)
-    .then(r => r.json())
-    .then(data => {
-      if (data.responseData && data.responseData.translatedText) {
-        showPremiumToast("Translated: " + data.responseData.translatedText);
-        // Update the message display
-        const el = document.querySelector(`.msg[data-key="${key}"] .msg-text`);
-        if (el) {
-          const original = el.textContent;
-          el.textContent = data.responseData.translatedText;
-          el.title = "Original: " + original;
-          el.dataset.translated = "true";
-        }
-      }
-    })
-    .catch(() => {
-      showPremiumToast("Translation failed. Try again!");
-    });
+  showPremiumToast("Translation is disabled to protect message privacy.");
 }
 
 // ─── SPEECH TO TEXT ───────────────────────────────────────
@@ -1735,13 +1743,14 @@ function shareLocation() {
     showPremiumToast("Location not supported!");
     return;
   }
+  if (!confirm("Share your approximate location with the chat?")) return;
   
   navigator.geolocation.getCurrentPosition(
     (pos) => {
       chatRef.push({
         type: "location",
-        lat: pos.coords.latitude,
-        lng: pos.coords.longitude,
+        lat: Number(pos.coords.latitude.toFixed(3)),
+        lng: Number(pos.coords.longitude.toFixed(3)),
         sender: myName,
         timestamp: Date.now(),
         deviceId: myDeviceId,
@@ -1790,10 +1799,12 @@ function forwardMessage(key, text) {
 
 // ─── EXPORT CHAT ──────────────────────────────────────────
 function exportChat(format) {
-  const msgs = Object.entries(allMessages).sort((a, b) => a[1].timestamp - b[1].timestamp);
+  const msgs = Object.entries(allMessages)
+    .filter(([key, msg]) => !msg.deleted)
+    .sort((a, b) => a[1].timestamp - b[1].timestamp);
   
   if (format === "txt") {
-    let text = "=== Ankit & Naincy Chat Export ===\n";
+    let text = "=== Ankit & Nilu Chat Export ===\n";
     text += "Exported: " + new Date().toLocaleString() + "\n\n";
     msgs.forEach(([key, msg]) => {
       const time = new Date(msg.timestamp).toLocaleString();
@@ -1820,7 +1831,7 @@ function exportChat(format) {
     downloadFile("chat-export.html", html, "text/html");
   } else if (format === "pdf") {
     // Simple PDF-like text export
-    let text = "CHAT EXPORT - Ankit & Naincy\n";
+    let text = "CHAT EXPORT - Ankit & Nilu\n";
     text += "Date: " + new Date().toLocaleString() + "\n\n";
     msgs.forEach(([key, msg]) => {
       const time = new Date(msg.timestamp).toLocaleString();
@@ -1852,12 +1863,100 @@ function quickReply(text) {
   }
 }
 
-// ─── DELETE MESSAGE ──────────────────────────────────────
+// ─── DELETE MESSAGE (WhatsApp style) ─────────────────────
+// Step 1: soft delete -> shows "This message was deleted"
+// Step 2: after 5 hours the message is removed from the database completely
+const DELETED_MSG_EXPIRY_HOURS = 5;
+const DELETED_MSG_EXPIRY_MS = DELETED_MSG_EXPIRY_HOURS * 60 * 60 * 1000; // 5 hours
+
+function isDeletedExpired(msg) {
+  return !!(msg && msg.deleted && msg.deletedAt && (Date.now() - msg.deletedAt) >= DELETED_MSG_EXPIRY_MS);
+}
+
 function deleteMessage(key) {
   if (!key) return;
   if (!confirm("Delete this message?")) return;
-  chatRef.child(key).remove();
+  chatRef.child(key).once("value").then((snap) => {
+    if (!snap.val() || snap.val().deleted) return;
+    return wipeMessageForEveryone(key);
+  }).catch((err) => {
+    console.error("Delete failed:", err);
+    showPremiumToast("Delete failed. Try again!");
+  });
 }
+
+function wipeMessageForEveryone(key) {
+  // Chat copy is wiped (null removes the field in Firebase) so users can't
+  // read it from the chat node. Only the placeholder remains.
+  chatRef.child(key).update({
+    deleted: true,
+    deletedAt: Date.now(),
+    deletedBy: myName,
+    type: null,
+    text: null,
+    imageUrl: null,
+    videoUrl: null,
+    voiceUrl: null,
+    duration: null,
+    fileUrl: null,
+    fileName: null,
+    fileSize: null,
+    fileType: null,
+    sticker: null,
+    gifUrl: null,
+    gifOriginal: null,
+    gifProvider: null,
+    lat: null,
+    lng: null,
+    songName: null,
+    artist: null,
+    replyTo: null,
+    replyText: null,
+    replySender: null,
+    secret: null,
+    revealed: null,
+    selfDestruct: null,
+    destructAfter: null,
+    edited: null,
+    editedAt: null,
+    scheduled: null
+  });
+
+  // Clean related data
+  pinnedRef.child(key).remove();
+  favoritesRef.child(key).remove();
+  db.ref("reactions/" + key).remove();
+}
+
+// Permanently remove deleted messages older than 5 hours
+function cleanupExpiredDeletedMessages() {
+  chatRef.orderByChild("deleted").equalTo(true).once("value", (snap) => {
+    const data = snap.val();
+    if (!data) return;
+    Object.entries(data).forEach(([key, msg]) => {
+      if (isDeletedExpired(msg)) {
+        chatRef.child(key).remove();
+        delete allMessages[key];
+      }
+    });
+  });
+}
+
+// Run once on load, then every 5 minutes
+setTimeout(cleanupExpiredDeletedMessages, 3000);
+setInterval(cleanupExpiredDeletedMessages, 5 * 60 * 1000);
+
+// Style for the deleted placeholder
+(function injectDeletedStyle() {
+  if (document.getElementById("nk-deleted-style")) return;
+  const style = document.createElement("style");
+  style.id = "nk-deleted-style";
+  style.textContent = `
+    .msg.msg-deleted-bubble { opacity: 0.75; }
+    .msg-deleted-text { font-style: italic; opacity: 0.8; }
+  `;
+  document.head.appendChild(style);
+})();
 
 // ─── REACT TO MESSAGE ────────────────────────────────────
 function reactToMessage(key, emoji) {
@@ -1894,6 +1993,18 @@ function escapeHtml(str) {
   const d = document.createElement("div");
   d.textContent = str || "";
   return d.innerHTML;
+}
+
+function isSafeMediaUrl(value) {
+  if (typeof value !== "string") return false;
+  if (value.startsWith("data:image/") || value.startsWith("data:video/") ||
+      value.startsWith("data:audio/") || value.startsWith("data:application/pdf")) return true;
+  try {
+    const url = new URL(value, window.location.href);
+    return url.protocol === "https:" || url.protocol === "http:";
+  } catch (_) {
+    return false;
+  }
 }
 
 // ─── TIME AGO HELPER ─────────────────────────────────────
@@ -2357,7 +2468,18 @@ function renderMessages(snapshot) {
     return;
   }
 
-  const keys = Object.keys(data);
+  // Skip deleted messages older than 5h (they are removed from DB by cleanup)
+  const keys = Object.keys(data).filter((k) => {
+    if (isDeletedExpired(data[k])) {
+      delete allMessages[k];
+      return false;
+    }
+    return true;
+  });
+  if (keys.length === 0) {
+    messagesDiv.innerHTML = '<div class="chat-empty-state"><span class="chat-empty-icon">💌</span><p>No messages yet…<br>say something sweet 💕</p></div>';
+    return;
+  }
   const sortedKeys = keys.sort((a, b) => (data[a].timestamp || 0) - (data[b].timestamp || 0));
   const newMsgCount = sortedKeys.length;
   let unreadCount = 0;
@@ -2373,6 +2495,29 @@ function renderMessages(snapshot) {
     if (isMe) myMsgKeys.add(key);
     if (!isMe && key > lastReadMsgKey) unreadCount++;
 
+    // Deleted message placeholder (no actions, no reactions, no double tap)
+    if (msg.deleted) {
+      div.classList.add("msg-deleted-bubble");
+
+      const delEl = document.createElement("div");
+      delEl.className = "msg-text msg-deleted-text";
+      delEl.textContent = "🚫 This message was deleted";
+      div.appendChild(delEl);
+
+      const delBottom = document.createElement("div");
+      delBottom.className = "msg-bottom";
+      const delTime = document.createElement("span");
+      delTime.className = "msg-time";
+      delTime.textContent = new Date(msg.timestamp || Date.now()).toLocaleTimeString("en-US", {
+        hour: "2-digit", minute: "2-digit"
+      });
+      delBottom.appendChild(delTime);
+      div.appendChild(delBottom);
+
+      messagesDiv.appendChild(div);
+      return;
+    }
+
     // Double tap handler
     div.addEventListener("click", () => handleDoubleTap(key, div));
 
@@ -2386,13 +2531,15 @@ function renderMessages(snapshot) {
 
     // Reply preview
     if (msg.replyTo) {
+      const repliedMsg = allMessages[msg.replyTo];
+      const repliedDeleted = repliedMsg && repliedMsg.deleted;
       const replyEl = document.createElement("div");
       replyEl.className = "msg-reply-preview";
       replyEl.innerHTML = `
         <div class="reply-line"></div>
         <div class="reply-content">
           <span class="reply-name">${escapeHtml(msg.replySender || "Unknown")}</span>
-          <span class="reply-text">${escapeHtml((msg.replyText || "").substring(0, 40))}</span>
+          <span class="reply-text">${repliedDeleted ? "🚫 This message was deleted" : escapeHtml((msg.replyText || "").substring(0, 40))}</span>
         </div>
       `;
       div.appendChild(replyEl);
@@ -2402,32 +2549,65 @@ function renderMessages(snapshot) {
     if (msg.type === "image") {
       const imgEl = document.createElement("div");
       imgEl.className = "msg-image";
-      imgEl.innerHTML = `<img src="${msg.imageUrl}" alt="Shared image" onclick="openImageZoom('${key}')" />`;
+      if (isSafeMediaUrl(msg.imageUrl)) {
+        const img = document.createElement("img");
+        img.src = msg.imageUrl;
+        img.alt = "Shared image";
+        img.addEventListener("click", () => openImageZoom(key));
+        imgEl.appendChild(img);
+      }
       div.appendChild(imgEl);
     } else if (msg.type === "video") {
       const vidEl = document.createElement("div");
       vidEl.className = "msg-video";
-      vidEl.innerHTML = `<video src="${msg.videoUrl}" controls preload="metadata"></video>`;
+      if (isSafeMediaUrl(msg.videoUrl)) {
+        const video = document.createElement("video");
+        video.src = msg.videoUrl;
+        video.controls = true;
+        video.preload = "metadata";
+        vidEl.appendChild(video);
+      }
       div.appendChild(vidEl);
     } else if (msg.type === "voice") {
       const voiceEl = document.createElement("div");
       voiceEl.className = "msg-voice";
-      voiceEl.innerHTML = `
-        <audio src="${msg.voiceUrl}" controls preload="metadata" class="voice-player"></audio>
-        <span class="voice-duration">${msg.duration || 0}s</span>
-      `;
+      if (isSafeMediaUrl(msg.voiceUrl)) {
+        const audio = document.createElement("audio");
+        audio.src = msg.voiceUrl;
+        audio.controls = true;
+        audio.preload = "metadata";
+        audio.className = "voice-player";
+        voiceEl.appendChild(audio);
+      }
+      const duration = document.createElement("span");
+      duration.className = "voice-duration";
+      duration.textContent = `${Number.isFinite(Number(msg.duration)) ? msg.duration : 0}s`;
+      voiceEl.appendChild(duration);
       div.appendChild(voiceEl);
     } else if (msg.type === "file") {
       const fileEl = document.createElement("div");
       fileEl.className = "msg-file";
-      fileEl.innerHTML = `
-        <span class="file-icon">📄</span>
-        <div class="file-info">
-          <span class="file-name">${escapeHtml(msg.fileName)}</span>
-          <span class="file-size">${formatFileSize(msg.fileSize)}</span>
-        </div>
-        <a href="${msg.fileUrl}" download="${escapeHtml(msg.fileName)}" class="file-download">⬇️</a>
-      `;
+      const fileIcon = document.createElement("span");
+      fileIcon.className = "file-icon";
+      fileIcon.textContent = "📄";
+      const fileInfo = document.createElement("div");
+      fileInfo.className = "file-info";
+      const fileName = document.createElement("span");
+      fileName.className = "file-name";
+      fileName.textContent = msg.fileName || "File";
+      const fileSize = document.createElement("span");
+      fileSize.className = "file-size";
+      fileSize.textContent = formatFileSize(msg.fileSize);
+      fileInfo.append(fileName, fileSize);
+      fileEl.append(fileIcon, fileInfo);
+      if (isSafeMediaUrl(msg.fileUrl)) {
+        const link = document.createElement("a");
+        link.href = msg.fileUrl;
+        link.download = String(msg.fileName || "download").replace(/[\\/:*?"<>|]/g, "_");
+        link.className = "file-download";
+        link.textContent = "⬇️";
+        fileEl.appendChild(link);
+      }
       div.appendChild(fileEl);
     } else if (msg.type === "sticker") {
       const stickerEl = document.createElement("div");
@@ -2437,7 +2617,12 @@ function renderMessages(snapshot) {
     } else if (msg.type === "gif") {
       const gifEl = document.createElement("div");
       gifEl.className = "msg-gif";
-      gifEl.innerHTML = `<img src="${msg.gifUrl}" alt="GIF" />`;
+      if (isSafeMediaUrl(msg.gifUrl)) {
+        const gif = document.createElement("img");
+        gif.src = msg.gifUrl;
+        gif.alt = "GIF";
+        gifEl.appendChild(gif);
+      }
       div.appendChild(gifEl);
     } else if (msg.type === "location") {
       const locEl = document.createElement("div");
@@ -2672,22 +2857,29 @@ function showMoreActions(key, msg, isMe, anchorBtn) {
   menu.id = "chat-more-menu";
   menu.className = "chat-more-menu";
   
-  let items = `
-    <button onclick="pinMessage('${key}'); closeMoreMenu();">${allPinned[key] ? '📌 Unpin' : '📌 Pin'}</button>
-    <button onclick="favoriteMessage('${key}'); closeMoreMenu();">${allFavorites[key] ? '⭐ Unfavorite' : '⭐ Favorite'}</button>
-    <button onclick="forwardMessage('${key}', \`${(msg.text || '').replace(/`/g, "'")}\`); closeMoreMenu();">📤 Forward</button>
-    <button onclick="translateMessage('${key}', \`${(msg.text || '').replace(/`/g, "'")}\`); closeMoreMenu();">🌐 Translate</button>
-  `;
-  
+  function addAction(label, action) {
+    const button = document.createElement("button");
+    button.textContent = label;
+    button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      action();
+      closeMoreMenu();
+    });
+    menu.appendChild(button);
+  }
+
+  addAction(allPinned[key] ? "📌 Unpin" : "📌 Pin", () => pinMessage(key));
+  addAction(allFavorites[key] ? "⭐ Unfavorite" : "⭐ Favorite", () => favoriteMessage(key));
+  addAction("📤 Forward", () => forwardMessage(key, String(msg.text || "")));
+  addAction("🌐 Translate", () => translateMessage(key, String(msg.text || "")));
+
   if (isMe && msg.type !== "image" && msg.type !== "video" && msg.type !== "voice" && msg.type !== "file") {
     const canEdit = (Date.now() - msg.timestamp) < 600000; // 10 minutes
     if (canEdit) {
-      items += `<button onclick="editMessage('${key}', \`${(msg.text || '').replace(/`/g, "'")}\`); closeMoreMenu();">✏️ Edit</button>`;
+      addAction("✏️ Edit", () => editMessage(key, String(msg.text || "")));
     }
-    items += `<button onclick="deleteMessage('${key}'); closeMoreMenu();">🗑️ Delete</button>`;
+    addAction("🗑️ Delete", () => deleteMessage(key));
   }
-  
-  menu.innerHTML = items;
   
   const rect = anchorBtn.getBoundingClientRect();
   menu.style.position = "fixed";
@@ -2781,7 +2973,13 @@ db.ref("typing").on("value", (snap) => {
 
   if (typingIndicator) {
     if (typingOthers.length > 0) {
-      typingIndicator.innerHTML = `<span class="typing-dots"><span></span><span></span><span></span></span> ${typingOthers.join(", ")} is typing...`;
+      typingIndicator.replaceChildren();
+      const dots = document.createElement("span");
+      dots.className = "typing-dots";
+      for (let i = 0; i < 3; i++) dots.appendChild(document.createElement("span"));
+      const text = document.createElement("span");
+      text.textContent = ` ${typingOthers.join(", ").slice(0, 80)} is typing...`;
+      typingIndicator.append(dots, text);
       typingIndicator.classList.add("visible");
     } else {
       typingIndicator.classList.remove("visible");

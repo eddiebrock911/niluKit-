@@ -4,7 +4,6 @@
    ============================================================ */
 
 // ─── CONFIG ───────────────────────────────────────────────
-const CORRECT_PASSWORD = "nilu";
 const START_DATE = new Date("2026-09-18T08:05:09");
 
 // ─── PASSWORD ─────────────────────────────────────────────
@@ -33,29 +32,7 @@ function togglePwVisibility() {
 }
 
 function checkPassword() {
-  const input = document.getElementById("pw-input");
-  const err = document.getElementById("pw-error");
-  if (!input) return;
-
-  const val = input.value.trim().toLowerCase().replace(/\s+/g, "");
-  const ok = val === CORRECT_PASSWORD;
-
-  if (ok) {
-    unlockWorld();
-  } else {
-    if (err) {
-      err.textContent = "Hmm, not quite… try again 💌";
-      err.classList.add("show");
-      setTimeout(() => err.classList.remove("show"), 2500);
-    }
-    input.classList.add("shake");
-    const card = document.getElementById("pw-card");
-    if (card) {
-      card.style.animation = "none";
-      void card.offsetWidth;
-      card.style.animation = "shake 0.4s ease";
-    }
-  }
+  unlockWorld();
 }
 
 function unlockWorld() {

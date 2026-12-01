@@ -31,13 +31,22 @@
 <link rel="icon" type="image/png" href="images\icon.png">
 
 <!-- Google tag (gtag.js) -->
-<script async src="https://www.googletagmanager.com/gtag/js?id=G-6YHG8V7PMB"></script>
+<!-- <script async src="https://www.googletagmanager.com/gtag/js?id=G-6YHG8V7PMB"></script>
 <script>
   window.dataLayer = window.dataLayer || [];
   function gtag(){dataLayer.push(arguments);}
   gtag('js', new Date());
 
-  gtag('config', 'G-6YHG8V7PMB');
+  gtag('config', 'G-6YHG8V7PMB'); -->
+
+  <!-- Google tag (gtag.js) -->
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-DTG6GL5MRP"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+
+  gtag('config', 'G-DTG6GL5MRP');
 </script>
 
 <script src="https://www.gstatic.com/firebasejs/10.7.0/firebase-app-compat.js"></script>
@@ -289,13 +298,13 @@
           <div class="polaroid-img">
             <img src="images/photo2.jpeg" alt="This day" loading="lazy" />
           </div>
-          <p class="polaroid-caption">Hamar Sugni 💝</p>
+          <p class="polaroid-caption">Malkini Ji 💝</p>
           <span class="polaroid-heart">💝</span>
         </div>
 
         <div class="polaroid" onclick="openZoomFromPolaroid(this)">
           <div class="polaroid-img">
-            <img src="images/photo3.jpeg" alt="Our special moments" loading="lazy" />
+            <img src="images/photo8.jpeg" alt="Our special moments" loading="lazy" />
           </div>
           <p class="polaroid-caption">Phulo Rani 🥰</p>
           <span class="polaroid-heart">💫</span>
@@ -305,9 +314,34 @@
           <div class="polaroid-img">
             <img src="images/photo5.jpeg" alt="Our special moments" loading="lazy" />
           </div>
-          <p class="polaroid-caption">Phulo Rani 🥰</p>
+          <p class="polaroid-caption">Hamar Sugni 🥰</p>
           <span class="polaroid-heart">💫</span>
         </div>
+
+        <div class="polaroid" onclick="openZoomFromPolaroid(this)">
+          <div class="polaroid-img">
+            <img src="images/photo6.jpeg" alt="Our special moments" loading="lazy" />
+          </div>
+          <p class="polaroid-caption">Rani 🥰</p>
+          <span class="polaroid-heart">💫</span>
+        </div>
+
+        <div class="polaroid" onclick="openZoomFromPolaroid(this)">
+          <div class="polaroid-img">
+            <img src="images/photo7.jpeg" alt="Our special moments" loading="lazy" />
+          </div>
+          <p class="polaroid-caption">Madam Ji 🥰</p>
+          <span class="polaroid-heart">💫</span>
+        </div>
+
+        <!-- <div class="polaroid" onclick="openZoomFromPolaroid(this)">
+          <div class="polaroid-img">
+            <img src="images/photo8.jpeg" alt="Our special moments" loading="lazy" />
+          </div>
+          <p class="polaroid-caption">Phulo Rani 🥰</p>
+          <span class="polaroid-heart">💫</span>
+        </div> -->
+
 
       </div>
     </section>
@@ -397,10 +431,12 @@
           </div>
           <button class="slide-btn" onclick="nextSlide()" type="button" aria-label="Next slide">›</button>
         </div>
+
         <div class="slideshow-playback">
           <button class="slideshow-play-btn" id="slide-play-btn" onclick="toggleCurrentSlideVideo()" type="button">▶ Play video</button>
           <p class="slideshow-video-status" id="slideshow-video-status" role="status" aria-live="polite"></p>
         </div>
+        
       </div>
     </section>
   </div>
