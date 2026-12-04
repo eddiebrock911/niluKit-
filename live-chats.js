@@ -64,74 +64,6 @@ window.NK.store = window.NK.store || {
   }
 };
 
-// ─── DATE HELPERS (WhatsApp style: Today / Yesterday / date) ──────────────
-const NK_DAY_MS = 24 * 60 * 60 * 1000;
-
-function chatDayStart(ts) {
-  const d = new Date(Number(ts) || Date.now());
-  d.setHours(0, 0, 0, 0);
-  return d.getTime();
-}
-
-function chatDayDiff(ts, now = Date.now()) {
-  return Math.round((chatDayStart(now) - chatDayStart(ts)) / NK_DAY_MS);
-}
-
-function dateFromDayKey(dayKey) {
-  // "2026-11-07" → local Date (timezone safe, UTC parse bug fix)
-  const parts = String(dayKey || "").split("-").map(Number);
-  if (parts.length !== 3 || parts.some((n) => !n && n !== 0)) return new Date();
-  return new Date(parts[0], parts[1] - 1, parts[2]);
-}
-
-/**
- * WhatsApp jaisa din ka label:
- *   aaj        → "Today"
- *   kal        → "Yesterday"
- *   pichle 6 din → weekday ("Monday")
- *   usse purana → "07/11/2026"
- */
-function formatChatDateLabel(ts, now = Date.now()) {
-  const t = Number(ts);
-  if (!t || isNaN(t)) return "";
-  const diff = chatDayDiff(t, now);
-
-  if (diff === 0) return "Today";
-  if (diff === 1) return "Yesterday";
-
-  const d = new Date(t);
-  if (diff > 1 && diff < 7) {
-    return d.toLocaleDateString(undefined, { weekday: "long" });
-  }
-  const dd = String(d.getDate()).padStart(2, "0");
-  const mm = String(d.getMonth() + 1).padStart(2, "0");
-  return `${dd}/${mm}/${d.getFullYear()}`;
-}
-
-function formatChatTime(ts) {
-  const t = Number(ts);
-  if (!t || isNaN(t)) return "";
-  return new Date(t).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", hour12: true });
-}
-
-function formatChatDateTime(ts) {
-  return [formatChatDateLabel(ts), formatChatTime(ts)].filter(Boolean).join(" · ");
-}
-
-function formatDuration(seconds) {
-  const s = Math.max(0, Math.round(Number(seconds) || 0));
-  if (s < 60) return s + "s";
-  return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
-}
-
-window.NK.date = {
-  chatDayStart,
-  chatDayDiff,
-  dateFromDayKey,
-  formatChatDateLabel,
-  formatChatTime,
-  formatChatDateTime
-};
 window.NK.dashboard = window.NK.dashboard || {
   cached: null,
   async compute(force = false) {
@@ -2524,6 +2456,49 @@ function updateReactionBadges() {
   });
 }
 
+// ─── DATE SEPARATORS (WhatsApp style: Today / Yesterday / date) ──
+function getDateSeparatorLabel(ts) {
+  const dayStart = window.NK.utils.startOfDay(ts);
+  const todayStart = window.NK.utils.startOfDay(Date.now());
+  const diffDays = Math.round((todayStart - dayStart) / 86400000);
+  if (diffDays === 0) return "Today";
+  if (diffDays === 1) return "Yesterday";
+  return new Date(ts).toLocaleDateString("en-GB", {
+    day: "numeric", month: "long", year: "numeric"
+  });
+}
+
+function createDateSeparator(ts) {
+  const sep = document.createElement("div");
+  sep.className = "chat-date-separator";
+  sep.dataset.day = window.NK.utils.dayKey(ts);
+  const label = document.createElement("span");
+  label.textContent = getDateSeparatorLabel(ts);
+  sep.appendChild(label);
+  return sep;
+}
+
+(function injectDateSeparatorStyle() {
+  if (document.getElementById("nk-date-sep-style")) return;
+  const style = document.createElement("style");
+  style.id = "nk-date-sep-style";
+  style.textContent = `
+    .chat-date-separator { display: flex; justify-content: center; margin: 12px 0 8px; width: 100%; clear: both; }
+    .chat-date-separator span {
+      background: rgba(0, 0, 0, 0.35);
+      color: #fff;
+      font-size: 0.72rem;
+      font-weight: 500;
+      padding: 4px 12px;
+      border-radius: 10px;
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15);
+    }
+  `;
+  document.head.appendChild(style);
+})();
+
 function renderMessages(snapshot) {
   const messagesDiv = document.getElementById("chat-messages");
   if (!messagesDiv) return;
@@ -2552,10 +2527,19 @@ function renderMessages(snapshot) {
   const sortedKeys = keys.sort((a, b) => (data[a].timestamp || 0) - (data[b].timestamp || 0));
   const newMsgCount = sortedKeys.length;
   let unreadCount = 0;
+  let lastSeparatorDay = "";
 
   sortedKeys.forEach((key, index) => {
     const msg = data[key];
     allMessages[key] = msg; // Store for search/stats
+
+    // Date separator when the day changes
+    const msgTs = msg.timestamp || Date.now();
+    const msgDay = window.NK.utils.dayKey(msgTs);
+    if (msgDay !== lastSeparatorDay) {
+      messagesDiv.appendChild(createDateSeparator(msgTs));
+      lastSeparatorDay = msgDay;
+    }
     const div = document.createElement("div");
     const isMe = msg.sender === myName;
     div.className = "msg " + (isMe ? "me" : "them");
