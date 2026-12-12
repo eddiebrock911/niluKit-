@@ -7,7 +7,7 @@
    - Caches assets for faster loading
    ========================================================= */
 
-const CACHE_NAME = "nilu-chat-v12";
+const CACHE_NAME = "nilu-chat-v13";
 const ASSETS_TO_CACHE = [
   "/",
   "/index.html",
